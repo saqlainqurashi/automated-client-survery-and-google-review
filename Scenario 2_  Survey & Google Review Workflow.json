@@ -1,0 +1,741 @@
+{
+  "name": "Scenario 2:  Survey & Google Review Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "639f3846-be2f-4107-8470-d45263dfa3fd",
+      "name": "When clicking ‘Execute workflow’",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst closingRecords = [\n  {\n    closing_id: \"SP-1001\",\n    customer_name: \"John Smith\",\n    customer_email: \"john.smith@example.com\",\n    property_address: \"123 Main Street, Austin, TX\",\n    closing_date: \"2026-12-08\",\n    closing_status: \"completed\",\n    loan_officer: \"Sarah Johnson\",\n    survey_email_consent: true\n  },\n  {\n    closing_id: \"SP-1002\",\n    customer_name: \"Emily Davis\",\n    customer_email: \"emily.davis@example.com\",\n    property_address: \"456 Oak Avenue, Dallas, TX\",\n    closing_date: \"2026-12-09\",\n    closing_status: \"completed\",\n    loan_officer: \"Michael Brown\",\n    survey_email_consent: true\n  },\n  {\n    closing_id: \"SP-1003\",\n    customer_name: \"Muhammad Saqlain\",\n    customer_email: \"muhammadsaqlainarshad@gmail.com\",\n    property_address: \"456 Oak Avenue, Dallas, TX\",\n    closing_date: \"2026-12-09\",\n    closing_status: \"completed\",\n    loan_officer: \"Michael Brown\",\n    survey_email_consent: true\n  }\n];\n\nreturn closingRecords.map(record => ({\n  json: record\n}));\n"
+      },
+      "id": "4c8aec8b-34be-47a9-a0ab-5fa8a76af8a3",
+      "name": "Mock SoftPro - Closing Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -256,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst records = $input.all();\nconst valid = [];\nconst rejected = [];\n\nfor (const item of records) {\n  const record = item.json;\n\n  let reason = null;\n\n  if (record.closing_status !== \"completed\") {\n    reason = \"Closing is not completed\";\n  } else if (record.survey_email_consent !== true) {\n    reason = \"Survey email consent not available\";\n  } else if (\n    !record.customer_email ||\n    !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(record.customer_email)\n  ) {\n    reason = \"Invalid or missing customer email\";\n  } else if (!record.closing_id) {\n    reason = \"Missing closing ID\";\n  }\n\n  if (reason) {\n    rejected.push({\n      closing_id: record.closing_id || null,\n      customer_email: record.customer_email || null,\n      status: \"rejected\",\n      reason\n    });\n  } else {\n    valid.push({\n      ...record,\n      validation_status: \"valid\"\n    });\n  }\n}\n\nreturn [\n  ...valid.map(record => ({\n    json: {\n      ...record,\n      validation_result: \"valid\"\n    }\n  })),\n  ...rejected.map(record => ({\n    json: {\n      ...record,\n      validation_result: \"rejected\"\n    }\n  }))\n];\n"
+      },
+      "id": "18908c2a-a29d-4426-93bc-dff88bcc9984",
+      "name": "Validate Closing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.validation_result }}",
+                    "rightValue": "valid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "41085985-c55b-4ff0-bfb4-d7e8f5d56c40"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "valid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "df7491a1-4c4e-4ebd-9994-1303acbc10eb",
+                    "leftValue": "={{ $json.validation_result }}",
+                    "rightValue": "rejected",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "rejected"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4f927b10-d7a3-40b6-87db-a6ae4ec277d1",
+      "name": "Closing Eligibility",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        192,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO closing_surveys\n    (closing_id, customer_email, customer_name, closing_date, survey_status)\nVALUES\n    ($1, $2, $3, $4, 'pending')\nON CONFLICT (closing_id) DO NOTHING\nRETURNING closing_id, customer_email, customer_name, closing_date, survey_status;",
+        "options": {
+          "queryReplacement": "={{ [   $json.closing_id,   $json.customer_email,   $json.customer_name,   $json.closing_date ] }}"
+        }
+      },
+      "id": "a9c0f2ac-9694-4e7b-a97b-d7cc76cc08e9",
+      "name": "PostgreSQL (Register Closing)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        720,
+        -48
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "Lh5epppeCmMZUiLH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Postgres returns { success: true } (no rows) when every closing was already\n// registered (ON CONFLICT DO NOTHING). Only process newly registered closings.\nconst results = [];\n\nfor (const item of $input.all()) {\n  const closing = item.json;\n  if (!closing.customer_email) continue;\n\n  // Simulate Mailchimp's contact upsert response\n  const email = String(closing.customer_email).toLowerCase().trim();\n\n  const contactId = \"demo_\" + email\n    .replace(/[^a-z0-9]/g, \"_\");\n\n  results.push({\n  json: {\n    ...closing,\n\n    mailchimp: {\n      success: true,\n      action: \"contact_created_or_updated\",\n      contact_id: contactId,\n      email_address: email,\n      audience_id: \"DEMO_AUDIENCE_001\",\n      status: \"eligible_for_survey_workflow\"\n    },\n\n    next_step: \"send_customer_survey\"\n  }\n  });\n}\n\nreturn results;\n"
+      },
+      "id": "028f966c-85e8-43d3-a7b5-1df10579d9f9",
+      "name": "Mock Mailchimp - Upsert Contact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dc48e444-7199-4b0f-9466-281c337f9fb4",
+              "name": "customer_name",
+              "value": "={{ $json.customer_name }}",
+              "type": "string"
+            },
+            {
+              "id": "6dd1472d-0330-4537-a228-a83ee396a82e",
+              "name": "customer_email",
+              "value": "={{ $json.customer_email }}",
+              "type": "string"
+            },
+            {
+              "id": "fa983b9b-93a6-4e59-bdcc-14dbb1ed9ca6",
+              "name": "closing_id",
+              "value": "={{ $json.closing_id }}",
+              "type": "string"
+            },
+            {
+              "id": "c744342c-e92a-4f5a-9dc9-0947d3cbe216",
+              "name": "survey_link",
+              "value": "=https://saqlainqurashi.app.n8n.cloud/form/d6352fdb-08a1-4893-ae9a-3ddd0f60ab0f",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1168,
+        -48
+      ],
+      "id": "aa7aaeb5-7915-48f9-861d-c90397bdcc31",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO closing_feedback (\n    closing_id,\n    customer_name,\n    customer_email,\n    communication_rating,\n    positive_feedback,\n    improvement_feedback,\n    submitted_at\n)\nVALUES ($1, $2, $3, $4, $5, $6, $7);",
+        "options": {
+          "queryReplacement": "={{ [\n  $json.closing_id,\n  $json.customer_name,\n  $json.customer_email,\n  $json.communication_rating,\n  $json.positive_feedback,\n  $json.improvement_feedback,\n  $json.submitted_at\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        208,
+        272
+      ],
+      "id": "c2499acc-b6f4-4301-be1a-83dab9630c0b",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "Lh5epppeCmMZUiLH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst data = $json;\n\nfunction getField(searchText) {\n  const key = Object.keys(data).find(k =>\n    k.toLowerCase().includes(searchText.toLowerCase())\n  );\n\n  return key ? data[key] : null;\n}\n\nreturn {\n  json: {\n    closing_id:\n      data.closing_id ||\n      getField(\"Closing_id\"),\n\n    communication_rating:\n      getField(\"satisfied were you with our communication\"),\n\n    positive_feedback:\n      getField(\"what did you like about our service\"),\n\n    improvement_feedback:\n      getField(\"what could we improve\"),\n\n    submitted_at: data.submittedAt || null\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        352
+      ],
+      "id": "e8dc9816-41c6-4df0-854c-9bc50bf03669",
+      "name": "Normalize Survey Response"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    closing_id,\n    customer_name,\n    customer_email,\n    closing_date,\n    survey_status\nFROM closing_surveys\nWHERE closing_id = $1\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [$json.closing_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        -48,
+        352
+      ],
+      "id": "fa86a85a-cfa3-43d9-a2f7-ad3d80999791",
+      "name": "Normalize Survey Response1",
+      "credentials": {
+        "postgres": {
+          "id": "Lh5epppeCmMZUiLH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $json;\n\nconst rating = (data.communication_rating || \"\")\n  .toLowerCase()\n  .trim();\n\nconst improvement = (data.improvement_feedback || \"\")\n  .toLowerCase()\n  .trim();\n\nconst positiveRatings = [\n  \"very satisfied\",\n  \"satisfied\"\n];\n\nconst negativeRatings = [\n  \"dissatisfied\",\n  \"very dissatisfied\"\n];\n\nlet feedback_category = \"neutral\";\n\nif (negativeRatings.includes(rating)) {\n  feedback_category = \"negative\";\n} else if (positiveRatings.includes(rating)) {\n  feedback_category = \"positive\";\n}\n\nreturn {\n  json: {\n    ...data,\n    feedback_category,\n    requires_followup: feedback_category === \"negative\",\n    review_invitation_eligible: true,\n    analysis_reason: improvement\n      ? \"Rating and written feedback available\"\n      : \"Rating-based classification\"\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        480
+      ],
+      "id": "8823dab6-00ff-462a-8d2d-98edc4112adb",
+      "name": "Analyze Customer Feedback"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.feedback_category }}",
+                    "rightValue": "positive",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "93107869-84d0-4f94-bae3-8b7da9a7d631"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "positive"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "1a0b7fc2-f1df-4ed5-ad5c-0664cbe2c101",
+                    "leftValue": "={{ $json.feedback_category }}",
+                    "rightValue": "neutral",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "neutral"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "76a8f66b-a368-46f7-abdc-fcabf1b9b0dc",
+                    "leftValue": "={{ $json.feedback_category }}",
+                    "rightValue": "negative",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "negative"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        720,
+        480
+      ],
+      "id": "ec8f8bac-6ee4-44b3-b9d5-5d18f70ee6cf",
+      "name": "Feedback Routing"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=\nYou are a customer experience feedback analyst.\n\nAnalyze the customer's survey response.\n\nCustomer rating:\n{{ $('Normalize Survey Response').item.json.communication_rating }}\n\nPositive feedback:\n{{ $('Normalize Survey Response').item.json.positive_feedback }}\nImprovement feedback:\n{{ $('Normalize Survey Response').item.json.improvement_feedback }}\n\nReturn ONLY valid JSON:\n\n{\n  \"sentiment\": \"positive | neutral | negative\",\n  \"confidence\": 0.0,\n  \"reason\": \"Short explanation\",\n  \"requires_followup\": true,\n  \"feedback_summary\": \"Short summary\"\n}\n\nRules:\n- Positive: customer expresses satisfaction, appreciation, or a good experience.\n- Neutral: mixed, unclear, or neither clearly positive nor negative.\n- Negative: dissatisfaction, complaints, frustration, or unresolved problems.\n- Consider both the rating and written comments.\n- If rating and comments conflict, prioritize identifying the customer's concern.\n- requires_followup must be true for negative feedback.\n- Never invent details.\n- Return JSON only.\n"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        384,
+        496
+      ],
+      "id": "88bf39ed-a3e0-47ad-82df-c873704a0dca",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "sendTo": "=muhammadsaqlainarshad@gmail.com",
+        "subject": "We'd appreciate your feedback",
+        "message": "=\n<div style=\"margin:0;padding:30px 15px;background-color:#f4f6f8;font-family:Arial,Helvetica,sans-serif;\">\n  <div style=\"max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;\">\n\n    <div style=\"background:#173b68;padding:28px 24px;text-align:center;\">\n      <h1 style=\"margin:0;color:#ffffff;font-size:24px;\">Thank You!</h1>\n      <p style=\"margin:10px 0 0;color:#dbeafe;font-size:14px;\">We appreciate your trust in our team.</p>\n    </div>\n\n    <div style=\"padding:32px 28px;text-align:center;color:#374151;\">\n      <p style=\"font-size:16px;line-height:1.7;margin:0 0 18px;\">\n        Hi <strong>{{ $json.customer_name }}</strong>,\n      </p>\n\n      <p style=\"font-size:15px;line-height:1.8;margin:0 0 18px;\">\n        Thank you for choosing our closing services. We value your experience and would appreciate your honest feedback.\n      </p>\n\n      <p style=\"font-size:15px;line-height:1.8;margin:0 0 25px;\">\n        Would you take a moment to share your experience with us on Google?\n      </p>\n\n      <a href=\"https://YOUR-GOOGLE-REVIEW-LINK\"\n         style=\"display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:7px;font-size:15px;font-weight:bold;\">\n        Leave a Google Review\n      </a>\n\n      <p style=\"font-size:13px;color:#6b7280;line-height:1.7;margin:26px 0 0;\">\n        Your honest feedback helps us improve our services and support future customers.\n      </p>\n    </div>\n\n    <div style=\"background:#f9fafb;padding:20px;text-align:center;border-top:1px solid #e5e7eb;\">\n      <p style=\"font-size:13px;color:#6b7280;margin:0;\">\n        Customer Experience Team\n      </p>\n      <p style=\"font-size:11px;color:#9ca3af;margin:8px 0 0;\">\n        This invitation is sent independently of your survey responses.\n      </p>\n    </div>\n\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1312,
+        464
+      ],
+      "id": "f518dc15-45c8-45cb-9a81-b8395e2a9455",
+      "name": "Send Google Review Invitation",
+      "webhookId": "83911eb9-ecab-48e0-9bc2-3268cc159bc6",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "v9VrWoK2pVst4sIv",
+          "name": "saqlainarshad716"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "arshadsaqlain716@gmail.com",
+        "subject": "Action Required - Negative Customer Feedback",
+        "message": "=\n<div style=\"margin:0;padding:30px 15px;background-color:#f4f6f8;font-family:Arial,Helvetica,sans-serif;\">\n  <div style=\"max-width:650px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;\">\n\n    <div style=\"background:#991b1b;padding:25px;text-align:center;\">\n      <h1 style=\"margin:0;color:#ffffff;font-size:22px;\">Customer Feedback Alert</h1>\n      <p style=\"margin:9px 0 0;color:#fee2e2;font-size:14px;\">Human follow-up required</p>\n    </div>\n\n    <div style=\"padding:28px;color:#374151;\">\n      <div style=\"background:#fef2f2;border-left:4px solid #dc2626;padding:14px 16px;margin-bottom:24px;\">\n        <p style=\"margin:0;color:#991b1b;font-size:14px;font-weight:bold;\">\n          Negative feedback detected by AI\n        </p>\n        <p style=\"margin:7px 0 0;color:#7f1d1d;font-size:13px;\">\n          Please review the customer's experience and follow up.\n        </p>\n      </div>\n\n      <h2 style=\"font-size:17px;color:#111827;margin:0 0 15px;\">Customer Details</h2>\n\n      <table style=\"width:100%;border-collapse:collapse;font-size:14px;\">\n        <tr>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;color:#6b7280;\">Name</td>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;font-weight:bold;\">{{ $json.customer_name }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;color:#6b7280;\">Email</td>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;\">{{ $json.customer_email }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;color:#6b7280;\">Closing ID</td>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;\">{{ $json.closing_id }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;color:#6b7280;\">Rating</td>\n          <td style=\"padding:10px;border-bottom:1px solid #e5e7eb;\">{{ $json.communication_rating }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:10px;color:#6b7280;\">AI Sentiment</td>\n          <td style=\"padding:10px;color:#dc2626;font-weight:bold;\">{{ $json.sentiment }}</td>\n        </tr>\n      </table>\n\n      <h2 style=\"font-size:17px;color:#111827;margin:25px 0 12px;\">Customer Feedback</h2>\n\n      <div style=\"background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin-bottom:15px;\">\n        <p style=\"font-size:12px;color:#6b7280;margin:0 0 7px;\">What the customer liked</p>\n        <p style=\"font-size:14px;line-height:1.7;margin:0;\">{{ $json.positive_feedback }}</p>\n      </div>\n\n      <div style=\"background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:16px;\">\n        <p style=\"font-size:12px;color:#9a3412;margin:0 0 7px;\">Areas for improvement</p>\n        <p style=\"font-size:14px;line-height:1.7;margin:0;color:#7c2d12;\">{{ $json.improvement_feedback }}</p>\n      </div>\n\n      <div style=\"margin-top:20px;\">\n        <p style=\"font-size:13px;color:#6b7280;margin:0 0 6px;\">AI Summary</p>\n        <p style=\"font-size:14px;line-height:1.7;margin:0;\">{{ $json.feedback_summary }}</p>\n      </div>\n\n      <div style=\"margin-top:25px;padding:13px;background:#fef2f2;border-radius:7px;text-align:center;\">\n        <strong style=\"font-size:13px;color:#991b1b;\">Status: Pending Human Review</strong>\n      </div>\n    </div>\n\n    <div style=\"padding:18px;text-align:center;background:#f9fafb;border-top:1px solid #e5e7eb;\">\n      <p style=\"font-size:12px;color:#9ca3af;margin:0;\">Automated Customer Experience Monitoring</p>\n    </div>\n\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1312,
+        656
+      ],
+      "id": "03ee0cc4-e831-483d-b320-07f7132dd009",
+      "name": "Notify Support - Negative Feedback",
+      "webhookId": "d043d098-4ee8-4e89-86df-00c80f3db7d5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "v9VrWoK2pVst4sIv",
+          "name": "saqlainarshad716"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "muhammadsaqlainarshad@gmail.com",
+        "subject": "Survey Link",
+        "message": "= <div style=\"margin:0;padding:30px 15px;background-color:#f4f6f8;font-family:Arial,Helvetica,sans-serif;\">   <div style=\"max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;\">      <div style=\"background:#173b68;padding:30px 24px;text-align:center;\">       <h1 style=\"margin:0;color:#ffffff;font-size:24px;\">How Was Your Closing Experience?</h1>       <p style=\"margin:12px 0 0;color:#dbeafe;font-size:14px;\">         Your feedback matters to us.       </p>     </div>      <div style=\"padding:32px 28px;text-align:center;color:#374151;\">        <p style=\"font-size:16px;line-height:1.7;margin:0 0 18px;\">         Hi <strong>{{ $json.customer_name }}</strong>,       </p>        <p style=\"font-size:15px;line-height:1.8;margin:0 0 18px;\">         Congratulations on completing your closing!         We hope everything went smoothly.       </p>        <p style=\"font-size:15px;line-height:1.8;margin:0 0 25px;\">         We'd love to hear about your experience. Please take a few minutes to complete our short customer satisfaction survey.       </p>        <a href=\"{{ $json.survey_link }}\"          style=\"display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:15px 32px;border-radius:7px;font-size:15px;font-weight:bold;\">         Complete Customer Survey       </a>        <p style=\"font-size:13px;color:#6b7280;line-height:1.7;margin:25px 0 0;\">         Your responses help us understand what we're doing well and where we can improve.       </p>        <div style=\"margin-top:25px;padding:14px;background:#f9fafb;border-radius:8px;text-align:left;\">         <p style=\"font-size:12px;color:#6b7280;margin:0 0 5px;\">Closing Reference</p>         <p style=\"font-size:14px;color:#111827;font-weight:bold;margin:0;\">           {{ $json.closing_id }}         </p>       </div>      </div>      <div style=\"background:#f9fafb;padding:20px;text-align:center;border-top:1px solid #e5e7eb;\">       <p style=\"font-size:13px;color:#6b7280;margin:0;\">         Customer Experience Team       </p>       <p style=\"font-size:11px;color:#9ca3af;margin:8px 0 0;\">         Thank you for choosing our services.       </p>     </div>    </div> </div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1392,
+        -48
+      ],
+      "id": "04ee9cff-8e28-4dbe-883d-a93b26a946dd",
+      "name": "Survey Link",
+      "webhookId": "a88edb68-0929-4d9d-8b1e-b5fed748bd1a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "v9VrWoK2pVst4sIv",
+          "name": "saqlainarshad716"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        480,
+        -64
+      ],
+      "id": "148af955-b33f-499e-bac4-1add271aa561",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "formTitle": "Customer Closing Experience Survey",
+        "formDescription": "We value your feedback. Please share your experience with our closing team.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "1. How satisfied were you with our communication?",
+              "fieldType": "radio",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Very Satisfied"
+                  },
+                  {
+                    "option": "Satisfied"
+                  },
+                  {
+                    "option": "Dissatisfied"
+                  },
+                  {
+                    "option": "Very Dissatisfied"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "2. What did you like about our service?"
+            },
+            {
+              "fieldLabel": "3. What could we improve?"
+            },
+            {
+              "fieldLabel": "Closing_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        -496,
+        352
+      ],
+      "id": "9357fbdd-41e2-4246-8364-d013c37aa73f",
+      "name": "Customer Survey Form",
+      "webhookId": "d6352fdb-08a1-4893-ae9a-3ddd0f60ab0f"
+    },
+    {
+      "parameters": {
+        "content": "## Architecture and requirements\n\nClosing completed notification and customer validation.\n\nCheck survey consent and prevent duplicate invitations.\n\nUpdate Mailchimp contact and send survey email.\n\nCollect survey responses and store them in PostgreSQL.\n\nGemini sentiment analysis (positive, neutral, negative).\n\nSend Google review invitation to all eligible respondents.\n\nSend internal alert for negative feedback.\n\nExample:\n\nA customer has completed a property closing and submits feedback about the service.\n\nStructured Input:\n\n{\n  \"closing_id\": \"SP-1001\",\n  \"customer_email\": \"john@example.com\",\n  \"communication_rating\": \"5\",\n  \"positive_feedback\": \"Excellent communication\",\n  \"improvement_feedback\": \"No improvements needed\"\n}\n\nExpected AI Output:\n\n{\n  \"sentiment\": \"positive\",\n  \"confidence\": 0.98,\n  \"requires_followup\": false,\n  \"feedback_summary\": \"Customer is highly satisfied.\"\n}",
+        "height": 640,
+        "width": 496
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1184,
+        -64
+      ],
+      "id": "144e4f81-73ca-4a8f-a3a7-0b6f37a26372",
+      "name": "Sticky Note"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Mock SoftPro - Closing Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock SoftPro - Closing Records": {
+      "main": [
+        [
+          {
+            "node": "Validate Closing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Closing": {
+      "main": [
+        [
+          {
+            "node": "Closing Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Closing Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PostgreSQL (Register Closing)": {
+      "main": [
+        [
+          {
+            "node": "Mock Mailchimp - Upsert Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock Mailchimp - Upsert Contact": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Survey Response": {
+      "main": [
+        [
+          {
+            "node": "Normalize Survey Response1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Survey Response1": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Analyze Customer Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Customer Feedback": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Survey Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Feedback Routing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feedback Routing": {
+      "main": [
+        [
+          {
+            "node": "Send Google Review Invitation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Google Review Invitation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Google Review Invitation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Support - Negative Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Google Review Invitation": {
+      "main": [
+        []
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "PostgreSQL (Register Closing)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Survey Link": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Survey Form": {
+      "main": [
+        [
+          {
+            "node": "Normalize Survey Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "ccc8dc99-bf25-4d6e-9716-7abef6112dd6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8bd45640766917c01cd64a4dc3ec38181273c0c965f4a28d09b720bbbdab8e3f"
+  },
+  "nodeGroups": [],
+  "id": "FdMEvUTGT9rynGr5",
+  "tags": []
+}
